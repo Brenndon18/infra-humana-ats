@@ -31,8 +31,10 @@ function sanitize(input,previous,users,actor,allowDelete=false){
  const pairs=new Set();for(let a of input.applications){if(!ids.jobs.has(a.job)||!ids.candidates.has(a.candidate)||!STAGES.includes(a.status))fail(400,'Vínculo de candidatura inválido.');let pair=a.job+':'+a.candidate;if(pairs.has(pair))fail(409,'Candidato já vinculado a esta vaga.');pairs.add(pair);let old=previous.applications.find(x=>x.id===a.id);if(old&&(old.job!==a.job||old.candidate!==a.candidate))fail(400,'Não é permitido trocar o vínculo existente.');let oldNotes=old?.notes||[];if(!Array.isArray(a.notes)||a.notes.length>2000)fail(400,'Observações inválidas.');const fresh=a.notes.filter(n=>!oldNotes.some(o=>o.id===n.id&&o.id)).filter(n=>!oldNotes.some(o=>!n.id&&n.text===o.text&&n.at===o.at));const notes=[...fresh.map(n=>({id:crypto.randomUUID(),text:required(n.text,5000),author:actor.name,at:stamp()})),...oldNotes.filter(o=>!allowDelete||a.notes.some(n=>o.id?n.id===o.id:n.text===o.text&&n.at===o.at))];let dates=Array.isArray(old?.presentationDates)?[...old.presentationDates]:[];
  const requested=date(a.presentationDate);const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());
  const sentNow=a.status==='Material enviado ao cliente'&&old?.status!==a.status;
- if(requested&&!old?.presented&&!sentNow)fail(400,'Registre o envio ao cliente antes de informar a data.');
- if(sentNow){let d=requested&&requested!==(old?.presentationDates||[]).at(-1)?requested:day;if(!dates.includes(d))dates.push(d)}
+ const counted=!!old?.presented||sentNow;
+ const scheduled=counted?'':a.presentationDate===undefined?(old?.scheduledDate||''):requested;
+ if(scheduled!==(old?.scheduledDate||''))notes.unshift({id:crypto.randomUUID(),text:scheduled?'Envio ao cliente programado para: '+scheduled:'Envio programado removido.',author:actor.name,at:stamp()});
+ if(sentNow){let d=requested&&requested!==(old?.presentationDates||[]).at(-1)?requested:(old?.scheduledDate||day);if(!dates.includes(d))dates.push(d)}
  else if(requested&&requested!==dates.at(-1)&&old?.presented){if(dates.length)dates[dates.length-1]=requested;else dates.push(requested)}
  dates=[...new Set(dates)].sort();if(dates.length>500)fail(400,'Limite de datas de apresentação atingido.');
  const rejectReason=text(a.rejectReason||'',2000).trim();
@@ -40,7 +42,7 @@ function sanitize(input,previous,users,actor,allowDelete=false){
  const returned=['Aprovado pelo cliente','Reprovado pelo cliente'].includes(a.status);
  const pending=returned?false:sentNow?true:(old?.clientPending??(old?.status==='Material enviado ao cliente'));
  if(JSON.stringify(dates)!==JSON.stringify(old?.presentationDates||[]))notes.unshift({id:crypto.randomUUID(),text:'Datas de apresentação: '+dates.join(', '),author:actor.name,at:stamp()});
- out.applications.push({id:a.id,job:a.job,candidate:a.candidate,status:a.status,owner:owner(a.owner),first:date(a.first),interview:date(a.interview),follow:date(a.follow),action:text(a.action||'',500),interviewed:!!old?.interviewed||a.status==='Entrevista feita',presented:!!old?.presented||a.status==='Material enviado ao cliente',presentationDates:dates,clientPending:pending,rejectReason,notes})}
+ out.applications.push({id:a.id,job:a.job,candidate:a.candidate,status:a.status,owner:owner(a.owner),first:date(a.first),interview:date(a.interview),follow:date(a.follow),action:text(a.action||'',500),interviewed:!!old?.interviewed||a.status==='Entrevista feita',presented:!!old?.presented||a.status==='Material enviado ao cliente',presentationDates:dates,scheduledDate:scheduled,clientPending:pending,rejectReason,notes})}
  for(let j of out.jobs)if(j.chosen&&!out.applications.some(a=>a.job===j.id&&a.candidate===j.chosen))fail(400,'Profissional escolhido deve estar vinculado à vaga.');
  // Remoções exigem uma operação explícita; salvamentos comuns preservam o histórico.
  for(let key of ['companies','jobs','candidates','applications'])for(let row of previous[key])if(!allowDelete&&!ids[key].has(row.id))fail(400,'Confirme a exclusão pelo botão Excluir.');
